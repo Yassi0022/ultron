@@ -43,7 +43,7 @@ def main() -> int:
     _register_if_missing(
         registry,
         'git',
-        lambda args, confirmed=False: GitTool('.').run(args, confirmed=confirmed),
+        lambda args, confirmed=False: GitTool(str(settings.workspace)).run(args, confirmed=confirmed),
         'Esegue un comando Git nella directory corrente.',
     )
 
