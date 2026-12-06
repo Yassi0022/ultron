@@ -7,7 +7,7 @@ from ultron.config import load
 from ultron.daemon import build_registry
 from ultron.llm import LLMClient
 from ultron.agent import Agent
-from ultron.tools.write import write_file
+from ultron.tools.write import append_file, write_file
 from ultron.tools.git import GitTool
 
 
@@ -39,6 +39,16 @@ def main() -> int:
             overwrite=overwrite,
         ),
         'Scrive un file nell’area di lavoro.',
+    )
+    _register_if_missing(
+        registry,
+        'append_file',
+        lambda path, content: append_file(
+            path=path,
+            content=content,
+            root=str(settings.workspace),
+        ),
+        'Aggiunge testo in fondo a un file nell’area di lavoro.',
     )
     _register_if_missing(
         registry,

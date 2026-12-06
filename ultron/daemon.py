@@ -22,13 +22,13 @@ def build_registry(settings: Settings) -> ToolRegistry:
     """Costruisce il registro usando solo gli strumenti presenti nel progetto."""
     registry = ToolRegistry()
 
-    def list_directory_tool(path: str = ".") -> list[dict[str, Any]]:
+    def list_directory_tool(path: str = ".") -> dict[str, Any]:
         return list_directory(path, root=settings.workspace)
 
-    def read_file_tool(path: str) -> str:
+    def read_file_tool(path: str) -> dict[str, Any]:
         return read_file(path, root=settings.workspace, max_bytes=settings.max_read_bytes)
 
-    def tree_tool(path: str = ".", depth: int = 2) -> list[dict[str, Any]]:
+    def tree_tool(path: str = ".", depth: int = 2) -> dict[str, Any]:
         return tree(path, root=settings.workspace, depth=depth)
 
     scripts = ScriptTool(
@@ -210,7 +210,7 @@ def create_server(settings: Settings) -> ThreadingHTTPServer:
                     result=result,
                     duration_ms=(time.perf_counter() - started) * 1000,
                     ip=client_ip,
-                    log_dir="logs",
+                    log_dir=settings.log_dir,
                 )
             self._send_json(status, response)
 

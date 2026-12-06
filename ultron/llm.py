@@ -129,6 +129,16 @@ def build_tool_schemas() -> list[dict]:
             {
                 'path': {'type': 'string'},
                 'content': {'type': 'string'},
+                'overwrite': {'type': 'boolean'},
+            },
+            ['path', 'content'],
+        ),
+        tool_schema(
+            'append_file',
+            'Aggiunge contenuto alla fine di un file.',
+            {
+                'path': {'type': 'string'},
+                'content': {'type': 'string'},
             },
             ['path', 'content'],
         ),
@@ -137,6 +147,7 @@ def build_tool_schemas() -> list[dict]:
             'Mostra la struttura di una directory.',
             {
                 'path': {'type': 'string'},
+                'depth': {'type': 'integer'},
             },
             ['path'],
         ),
@@ -147,5 +158,14 @@ def build_tool_schemas() -> list[dict]:
                 'args': {'type': 'array', 'items': {'type': 'string'}},
             },
             ['args'],
+        ),
+        tool_schema(
+            'run_script',
+            'Esegue uno script Python autorizzato (richiede conferma esplicita).',
+            {
+                'script': {'type': 'string'},
+                'args': {'type': 'array', 'items': {'type': 'string'}},
+            },
+            ['script'],
         ),
     ]
