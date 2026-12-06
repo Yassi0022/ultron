@@ -1,105 +1,103 @@
 # Ultron
 
-Ultron è un agente personale locale: un demone Python sul tuo PC con strumenti limitati, sandbox e conferma esplicita prima di eseguire script. Si costruisce **un livello alla volta**: ogni livello deve funzionare prima di iniziare il successivo.
+Ultron è un agente personale locale: un demone Python sul tuo PC con strumenti confinati alla workspace, logging su file con rotazione, bridge Discord e bridge per task remoti.
 
-## Stato dei livelli
+## Requisiti e installazione
 
-| Livello | Componente | Stato |
-|---|---|---|
-| 1 | Demone HTTP locale, configurazione, autenticazione e health check | ✅ Completato |
-| 2 | Strumenti e sandbox (file in sola lettura, script autorizzati con conferma) | ⏳ In attesa |
-| 3 | Memoria locale | ⏳ In attesa |
-| 4 | Instradamento dei modelli | ⏳ In attesa |
-| 5 | Voce | ⏳ In attesa |
-| 6 | HUD / interfaccia | ⏳ In attesa |
+- **Python 3.11 o superiore**
+- Nessuna dipendenza esterna richiesta a runtime (solo libreria standard Python; `pytest` è usato per i test).
 
-Il nucleo e le primitive sicure iniziali sono inclusi; i livelli futuri non servono per avviare il demone.
+```powershell
+git clone <url-repo> ultron
+cd ultron
+python --version
+```
 
-## Requisiti e avvio su Windows
+## Configurazione (`config.json`, `.env`, variabili d'ambiente)
 
-Python **3.11 o superiore**. Nessun pacchetto esterno o accesso Internet richiesto.
+Le impostazioni vengono lette con questa priorità:
+1. Variabili d'ambiente (`ULTRON_*`)
+2. File `.env`
+3. File `config.json` (oppure percorso indicato da `ULTRON_CONFIG`)
+4. Valori di default
 
-1. In PowerShell, nella cartella del progetto, verifica `python --version`.
-2. Crea `.env` e genera il token:
+### Setup rapido
+
+1. Crea `.env` e genera un token per il demone HTTP:
 
    ```powershell
    Copy-Item .env.example .env
    python -c "import secrets; print(secrets.token_urlsafe(32))"
    ```
 
-3. Incolla il token generato in `.env` dopo `ULTRON_TOKEN=`. Non condividere il token e non committare `.env`.
-4. Avvia: `python run.py`
-5. Health check: [http://127.0.0.1:8765/health](http://127.0.0.1:8765/health). Ferma con `Ctrl+C`.
+2. Incolla il token in `.env` alla voce `ULTRON_TOKEN=`. Non committare `.env`.
+3. (Opzionale) Copia `config.example.json` in `config.json` per personalizzare LLM, agente, logging e bridge:
 
-## API locale
-
-Le richieste protette richiedono `Authorization: Bearer <token>` con il valore di `ULTRON_TOKEN`:
-
-```powershell
-curl.exe -H "Authorization: Bearer IL_TUO_TOKEN" http://127.0.0.1:8765/tools
-curl.exe -H "Authorization: Bearer IL_TUO_TOKEN" -H "Content-Type: application/json" -d '{"tool":"list_directory","arguments":{"path":"."}}' http://127.0.0.1:8765/run
-```
-
-`GET /health` è pubblico; `/tools` e `/run` sono protetti. Dettagli in `docs/ARCHITETTURA.md` e `docs/SICUREZZA.md`.
-
-## Sicurezza e confini
-
-- Il servizio ascolta su `127.0.0.1`; il launcher rifiuta host esposti in rete. Token obbligatorio e confronto in tempo costante.
-- Il filesystem è in sola lettura e confinato alla workspace. Nessuna scrittura senza conferma esplicita; gli script richiedono allowlist, cartella dedicata e conferma.
-- Ogni richiesta/azione viene registrata in `logs/actions.jsonl` (fallback stdout se non scrivibile).
-- Nessun tunnel, modello o accesso Internet è necessario o incluso. Niente shell generica.
-
-Ultron è locale: un agente esterno non controlla il PC. Il proprietario avvia le operazioni e resta in controllo. Non esporre il demone a Internet.
-
-## Controllo remoto da Discord
-
-Il bridge Discord permette di inviare comandi a Ultron da un canale dedicato.
-
-1. Apri [Discord Developer Portal](https://discord.com/developers/applications) e crea una **New Application**.
-2. Nella sezione **Bot**, seleziona **Reset Token** e conserva il token come una password. Abilita **Message Content Intent**.
-3. Invita il bot nel tuo server privato con i permessi per visualizzare il canale, leggere la cronologia dei messaggi e inviare messaggi.
-4. Copia l'ID del canale: in Discord vai su **Settings → Advanced → Developer Mode**, poi fai clic destro sul canale e scegli **Copy ID**.
-5. Inserisci `ULTRON_DISCORD_TOKEN` e `ULTRON_DISCORD_CHANNEL_ID` nel file `.env`.
-6. Avvia il bridge dalla cartella del progetto:
-
-   ```bash
-   python -m ultron.discord_bridge
+   ```powershell
+   Copy-Item config.example.json config.json
    ```
 
-Nel canale configurato puoi usare `!tools` per elencare gli strumenti, `!run {"tool":"list_directory","arguments":{"path":"."}}` per eseguire l'esempio e `!help` per le istruzioni.
+Principali opzioni configurabili (`config.json` / `.env`):
+- **Demone**: `ULTRON_HOST` (`127.0.0.1`), `ULTRON_PORT` (`8765`), `ULTRON_TOKEN`, `ULTRON_WORKSPACE` (`./sandbox`), `ULTRON_SCRIPTS_DIR` (`./scripts`), `ULTRON_ALLOWED_SCRIPTS`.
+- **LLM & Agente**: `ULTRON_LLM_BASE_URL` (`http://127.0.0.1:1234/v1`), `ULTRON_LLM_MODEL` (`local-model`), `ULTRON_LLM_API_KEY`, `ULTRON_LLM_TIMEOUT` (`120`), `ULTRON_LLM_TEMPERATURE` (`0.2`), `ULTRON_AGENT_MAX_STEPS` (`12`).
+- **Logging**: `ULTRON_LOG_LEVEL` (`INFO`), `ULTRON_LOG_DIR` (`./logs`), `ULTRON_LOG_MAX_BYTES` (`1048576`), `ULTRON_LOG_BACKUP_COUNT` (`5`).
+- **Discord**: `ULTRON_DISCORD_TOKEN`, `ULTRON_DISCORD_CHANNEL_ID`, `ULTRON_DISCORD_POLL_INTERVAL` (`3.0`), `ULTRON_DISCORD_MAX_MESSAGE_LEN` (`1900`).
+- **Bridge GitHub**: `ULTRON_GITHUB_TOKEN`, `ULTRON_GITHUB_REPO` (`owner/repo`), `ULTRON_GITHUB_BRANCH` (`main`), `ULTRON_BRIDGE_POLL_INTERVAL` (`10.0`).
 
-Il bridge controlla il canale ogni 3 secondi, quindi la risposta non è istantanea, e ascolta solo il canale configurato. Il token è una password: non condividerlo né committarlo. Chiunque possa scrivere in quel canale può eseguire gli strumenti di Ultron; limita quindi l'accesso al canale al server privato e alle persone fidate.
+## Comandi principali
 
-## Agente (strato 2)
+- **Avviare i test**:
 
-Il demone esegue un singolo comando alla volta: riceve una richiesta operativa precisa e invoca lo strumento corrispondente. L'agente, invece, riceve un obiettivo e decide autonomamente i passaggi necessari, usando gli strumenti disponibili e valutando i risultati tra un passaggio e l'altro.
+  ```powershell
+  python -m pytest -v
+  ```
 
-### Preparare LM Studio
+- **Avviare il demone HTTP locale**:
 
-1. Apri LM Studio e carica il modello che vuoi usare.
-2. Vai alla scheda **Developer** e avvia **Start Server** sulla porta **1234**.
-3. Imposta il GPU offload al massimo consentito dalla macchina e usa una finestra di contesto di **8–16k**.
-4. In `.env` configura `ULTRON_LLM_BASE_URL=http://127.0.0.1:1234/v1` e `ULTRON_LLM_MODEL=local-model` (sostituisci `local-model` con il nome del modello caricato, se necessario).
+  ```powershell
+  python run.py
+  ```
 
-Dalla cartella del progetto, passa un obiettivo all'agente con questo comando:
+  Endpoint disponibili:
+  - `GET /health` (pubblico)
+  - `GET /tools` (protetto da `Authorization: Bearer <token>`)
+  - `POST /run` (protetto da `Authorization: Bearer <token>`)
 
-```bash
-python run_agent.py "crea un file notes.md con la lista della spesa"
-```
+  ```powershell
+  curl.exe -H "Authorization: Bearer IL_TUO_TOKEN" http://127.0.0.1:8765/tools
+  curl.exe -H "Authorization: Bearer IL_TUO_TOKEN" -H "Content-Type: application/json" -d '{"tool":"list_directory","arguments":{"path":"."}}' http://127.0.0.1:8765/run
+  ```
 
-Altri esempi realistici di obiettivi:
+- **Eseguire l'agente locale con un obiettivo** (con LM Studio / server compatibile OpenAI):
 
-- `Riassumi le modifiche locali e lo stato attuale del repository.`
-- `Crea un file meal-plan.md con un piano di cene vegetariane per cinque giorni.`
-- `Aggiungi a notes.md una checklist per preparare una presentazione e mostra le modifiche.`
+  ```powershell
+  python run_agent.py "crea un file notes.md con la lista della spesa"
+  ```
 
-### Componenti e limiti
+- **Avviare il bridge Discord**:
 
-- `ultron/llm.py`: client compatibile con l'API OpenAI per comunicare con il server locale.
-- `ultron/agent.py`: ciclo dell'agente che pianifica ed esegue i passaggi.
-- `ultron/tools/write.py`: strumento per scrivere file.
-- `ultron/tools/git.py`: strumenti per operazioni Git.
+  ```powershell
+  python -m ultron.discord_bridge
+  ```
 
-L'agente è limitato a un massimo di **12 passaggi**. I comandi Git consentiti sono `status`, `diff`, `log`, `add`, `commit`, `push`, `pull`, `branch`, `rev-parse`, `show`, `ls-files` e `checkout`. `git push` richiede `confirmed=True`. `reset`, `clean`, `rebase` e l'opzione `--force` sono vietati. L'isolamento tramite sandbox non è ancora implementato: considera questa limitazione prima di usarlo su file o repository importanti.
+  Comandi in chat Discord: `!tools`, `!run {"tool":"list_directory","arguments":{"path":"."},"confirmed":false}`, `!help`.
 
-Un modello da **4B** tende a perdere il filo dopo pochi passaggi; per una macchina con **8 GB di VRAM**, **9B Q4** è il minimo consigliato.
+- **Avviare il bridge di task remoti (GitHub)**:
+
+  ```powershell
+  python bridge.py --once
+  python bridge.py
+  ```
+
+## Tool e contratto di risposta
+
+Tutti i tool (`list_directory`, `read_file`, `tree`, `write_file`, `append_file`, `git`, `run_script`) restituiscono sempre un dizionario JSON con `"ok": true` (e i dati del risultato) oppure `"ok": false` e `"error": "..."`, senza propagare eccezioni grezze al modello.
+
+- I percorsi filesystem sono confinati alla workspace tramite `resolve_safe`.
+- I tool sensibili marcati con `requires_confirmation=True` (come `run_script`) richiedono conferma esplicita (`{"status": "confirmation_required"}` se invocati senza conferma).
+- `git` consente solo i sottocomandi in allowlist (`status`, `diff`, `log`, `add`, `commit`, `push`, `pull`, `branch`, `rev-parse`, `show`, `ls-files`, `checkout`) e blocca opzioni distruttive (`reset`, `clean`, `rebase`, `--force`, `-f`, `--hard`, `filter-branch`).
+
+## Logging
+
+- **Log applicativo con rotazione**: salvato in `<ULTRON_LOG_DIR>/ultron.log` tramite `RotatingFileHandler` (dimensione massima e numero di backup configurabili) oltre all'output su console.
+- **Audit delle chiamate tool HTTP**: registrato in `<ULTRON_LOG_DIR>/actions.jsonl` (con fallback su stdout se non scrivibile).
