@@ -89,7 +89,6 @@ def build_tool_schemas() -> list[dict]:
             'Elenca i file di una directory.',
             {
                 'path': {'type': 'string'},
-                'depth': {'type': 'integer'},
             },
             ['path'],
         ),
@@ -119,20 +118,11 @@ def build_tool_schemas() -> list[dict]:
             ['path'],
         ),
         tool_schema(
-            'run_git',
+            'git',
             'Esegue un comando Git.',
             {
                 'args': {'type': 'array', 'items': {'type': 'string'}},
             },
             ['args'],
-        ),
-        tool_schema(
-            'run_script',
-            'Esegue uno script con argomenti.',
-            {
-                'script': {'type': 'string'},
-                'args': {'type': 'array', 'items': {'type': 'string'}},
-            },
-            ['script'],
         ),
     ]
