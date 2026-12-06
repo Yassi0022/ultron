@@ -5,7 +5,7 @@ from .llm import LLMClient, build_tool_schemas
 from .registry import ToolRegistry
 
 
-SYSTEM_PROMPT = """Sei Ultron, un agente che lavora sul PC dell utente tramite tool. Procedi un passo alla volta: se ti serve leggere, elencare, scrivere o usare git, chiama il tool adatto invece di indovinare. Non inventare percorsi o nomi di file: se non sai, elenca prima la directory. Dopo ogni tool leggi il risultato e decidi il passo successivo. Quando l obiettivo è raggiunto, rispondi in italiano, breve e concreto, senza chiamare altri tool. Se un tool restituisce un errore, leggilo e correggi, non ripetere lo stesso comando uguale. Non chiedere conferme inutili; chiedile solo per operazioni distruttive. Non inventare mai percorsi. Se un tool risponde con un errore di percorso, riprova con "." o con un nome relativo semplice. Se un tool fallisce due volte di seguito, fermati e spiega il problema invece di continuare a tentare."""
+SYSTEM_PROMPT = """Sei Ultron, un agente che lavora sul PC dell'utente tramite tool. Procedi un passo alla volta: se ti serve leggere, elencare, scrivere o usare git, chiama il tool adatto invece di indovinare. Non inventare percorsi o nomi di file: se non sai, elenca prima la directory. Dopo ogni tool leggi il risultato e decidi il passo successivo. Quando l'obiettivo è raggiunto, rispondi in italiano, breve e concreto, senza chiamare altri tool. Se un tool restituisce un errore, leggilo e correggi, non ripetere lo stesso comando uguale. Non chiedere conferme inutili; chiedile solo per operazioni distruttive. Non inventare mai percorsi. Se un tool risponde con un errore di percorso, riprova con "." o con un nome relativo semplice. Se un tool fallisce due volte di seguito, fermati e spiega il problema invece di continuare a tentare."""
 
 
 class Agent:
@@ -29,7 +29,8 @@ class Agent:
             {"role": "user", "content": goal},
         ]
         schemas = build_tool_schemas()
-        ultimo_content = ""
+        ultimo_contenuto = ""
+        empty_content_attempts = 0
 
         for step in range(1, self.max_steps + 1):
             self._log(f"--- passo {step} ---")
@@ -39,16 +40,42 @@ class Agent:
             except (KeyError, IndexError) as e:
                 return f"Errore: risposta LLM non valida: {e}"
 
-            ultimo_content = message.get("content") or ""
+            ultimo_contenuto = message.get("content") or ""
             tool_calls = message.get("tool_calls") or []
             if not tool_calls:
+                if not ultimo_contenuto.strip():
+                    if empty_content_attempts < 2:
+                        empty_content_attempts += 1
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": "Rispondi ora all utente in italiano, in una o due frasi, riassumendo cosa hai fatto e il risultato. Non chiamare altri tool.",
+                            }
+                        )
+                        continue
+
+                    last_tool_content = next(
+                        (
+                            previous_message.get("content", "")
+                            for previous_message in reversed(messages)
+                            if previous_message.get("role") == "tool"
+                        ),
+                        "",
+                    )
+                    self._log("fine")
+                    return (
+                        "Ho eseguito i tool ma il modello non ha prodotto una risposta finale. "
+                        "Ultimo risultato dei tool: "
+                        + str(last_tool_content)[:300]
+                    )
+
                 self._log("fine")
-                return ultimo_content
+                return ultimo_contenuto
 
             messages.append(
                 {
                     "role": "assistant",
-                    "content": ultimo_content,
+                    "content": ultimo_contenuto,
                     "tool_calls": tool_calls,
                 }
             )
@@ -71,8 +98,8 @@ class Agent:
                 )
 
         return (
-            f"Limite di {self.max_steps} passi raggiunto senza chiudere l obiettivo. "
-            f"Ultimo contenuto: {ultimo_content[:300]}"
+            f"Limite di {self.max_steps} passi raggiunto senza chiudere l'obiettivo. "
+            f"Ultimo contenuto: {ultimo_contenuto[:300]}"
         )
 
     def _execute(self, name: str, arguments: dict) -> str:
