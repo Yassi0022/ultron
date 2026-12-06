@@ -1,0 +1,8 @@
+.env
+logs/
+sandbox/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.git/

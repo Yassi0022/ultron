@@ -1,0 +1,12 @@
+services:
+  ultron:
+    build: .
+    # La porta è pubblicata solo su 127.0.0.1 dell'host e quindi non è raggiungibile dalla rete; ULTRON_HOST=0.0.0.0 dentro il container è sicuro solo per questo motivo.
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./sandbox:/app/sandbox
+      - ./scripts:/app/scripts
+      - ./logs:/app/logs
+    env_file: .env
+    restart: unless-stopped
