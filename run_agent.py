@@ -19,6 +19,8 @@ def main() -> int:
         return 1
 
     settings = load()
+    Path(settings.workspace).mkdir(parents=True, exist_ok=True)
+    print(f'Workspace: {Path(settings.workspace).resolve()}')
     registry = build_registry(settings)
 
     def _register_if_missing(registry, name, function, description):
