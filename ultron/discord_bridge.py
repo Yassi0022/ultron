@@ -45,11 +45,13 @@ class DiscordBridge:
         channel_id: str,
         registry,
         poll_interval: float = POLL_INTERVAL,
+        max_message_len: int = MAX_MESSAGE_LEN,
     ) -> None:
         self.token = token
         self.channel_id = channel_id
         self.registry = registry
         self.poll_interval = poll_interval
+        self.max_message_len = max_message_len
         self._last_fetch_succeeded = False
         self._last_channel_message_count = 0
 
@@ -119,7 +121,7 @@ class DiscordBridge:
         self._request(
             "POST",
             f"/channels/{channel}/messages",
-            {"content": content[:MAX_MESSAGE_LEN]},
+            {"content": content[: self.max_message_len]},
         )
 
     def handle(self, message: dict) -> None:
@@ -164,7 +166,7 @@ class DiscordBridge:
                     confirmed=command.get("confirmed", False),
                 )
                 rendered = json.dumps(result, ensure_ascii=False, indent=2)
-                self.send(rendered[:MAX_MESSAGE_LEN])
+                self.send(rendered[: self.max_message_len])
             except PermissionError as exc:
                 self.send(f"permesso negato: {exc}")
             except KeyError:
@@ -214,8 +216,9 @@ def main() -> None:
 
     from . import config
 
-    token = os.environ.get("ULTRON_DISCORD_TOKEN", "").strip()
-    channel_id = os.environ.get("ULTRON_DISCORD_CHANNEL_ID", "").strip()
+    settings = config.load()
+    token = settings.discord_token or ""
+    channel_id = settings.discord_channel_id or ""
     token_prefix = token[:8] if token else "N/D"
     token_status = "trovato" if token else "NON trovato"
     print(
@@ -233,11 +236,16 @@ def main() -> None:
         )
         return
 
-    settings = config.load()
     from . import daemon
 
     registry = daemon.build_registry(settings)
-    bridge = DiscordBridge(token, channel_id, registry)
+    bridge = DiscordBridge(
+        token,
+        channel_id,
+        registry,
+        poll_interval=settings.discord_poll_interval,
+        max_message_len=settings.discord_max_message_len,
+    )
 
     identity = bridge.whoami()
     if identity is None:

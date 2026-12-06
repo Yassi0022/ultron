@@ -62,16 +62,14 @@ def main() -> int:
         ]
     )
 
-    base_url = os.environ.get('ULTRON_LLM_BASE_URL', 'http://127.0.0.1:1234/v1')
-    model = os.environ.get('ULTRON_LLM_MODEL', 'local-model')
-    llm = LLMClient(base_url=base_url, model=model)
+    llm = LLMClient.from_settings(settings)
 
     if not llm.is_available():
-        print(f'Il server del modello non risponde su {base_url}.')
+        print(f'Il server del modello non risponde su {settings.llm_base_url}.')
         print('Apri LM Studio, carica il modello e avvia il server locale (Developer -> Start Server, porta 1234).')
         return 2
 
-    agent = Agent(llm, registry, max_steps=12, verbose=True)
+    agent = Agent(llm, registry, max_steps=settings.agent_max_steps, verbose=True)
     result = agent.run(f'{context}\n\n{goal}')
     print('\n--- Risultato finale ---')
     print(result)
