@@ -243,3 +243,78 @@ def test_max_steps_reached() -> None:
     result = agent.run("Esplora")
 
     assert result.startswith("Limite di 3 passi raggiunto")
+
+
+def test_non_dict_json_arguments_fallback_to_empty_dict() -> None:
+    registry = ToolRegistry()
+    calls: list[dict[str, Any]] = []
+
+    def list_dir(path: str = ".") -> dict[str, Any]:
+        calls.append({"path": path})
+        return {"ok": True, "entries": []}
+
+    registry.register("list_directory", list_dir, description="Elenca directory")
+    llm = FakeLLM(
+        [
+            _tool_response("list_directory", '["not", "a", "dict"]', call_id="c1"),
+            _text_response("Fatto."),
+        ]
+    )
+    logs: list[str] = []
+    agent = Agent(llm, registry, max_steps=5, verbose=False, on_step=logs.append)
+
+    result = agent.run("Elenca")
+
+    assert result == "Fatto."
+    assert calls == [{"path": "."}]
+    assert any("atteso oggetto dict" in entry for entry in logs)
+
+
+def test_llm_error_returns_friendly_message() -> None:
+    registry = ToolRegistry()
+    llm = FakeLLM([RuntimeError("server offline")])
+    agent = Agent(llm, registry, max_steps=5, verbose=False)
+
+    result = agent.run("Ciao")
+
+    assert "Errore durante la comunicazione con il modello" in result
+    assert "server offline" in result
+
+
+def test_schemas_aligned_to_registered_tools_and_multiple_calls() -> None:
+    registry = ToolRegistry()
+    registry.register("list_directory", lambda path=".": {"ok": True, "path": path}, description="Elenca")
+    registry.register("custom_tool", lambda x="": {"ok": True, "x": x}, description="Tool custom")
+
+    multi_call_response = {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "c1",
+                            "type": "function",
+                            "function": {"name": "list_directory", "arguments": '{"path": "."}'},
+                        },
+                        {
+                            "id": "c2",
+                            "type": "function",
+                            "function": {"name": "custom_tool", "arguments": '{"x": "ok"}'},
+                        },
+                    ],
+                }
+            }
+        ]
+    }
+    llm = FakeLLM([multi_call_response, _text_response("Entrambi eseguiti.")])
+    agent = Agent(llm, registry, max_steps=5, verbose=False)
+
+    result = agent.run("Esegui entrambi")
+
+    assert result == "Entrambi eseguiti."
+    sent_schema_names = [s["function"]["name"] for s in llm.calls[0]["tools"]]
+    assert sent_schema_names == ["custom_tool", "list_directory"]
+    tool_msgs = [m for m in llm.calls[1]["messages"] if m.get("role") == "tool"]
+    assert [m["tool_call_id"] for m in tool_msgs] == ["c1", "c2"]
