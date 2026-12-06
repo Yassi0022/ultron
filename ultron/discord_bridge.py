@@ -209,14 +209,17 @@ class DiscordBridge:
 
 def main() -> None:
     _load_dotenv()
-    logging.basicConfig(
-        level=logging.DEBUG,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
 
     from . import config
+    from .logging_config import configure_logging
 
     settings = config.load()
+    configure_logging(
+        settings.log_level,
+        log_dir=settings.log_dir,
+        max_bytes=settings.log_max_bytes,
+        backup_count=settings.log_backup_count,
+    )
     token = settings.discord_token or ""
     channel_id = settings.discord_channel_id or ""
     token_prefix = token[:8] if token else "N/D"

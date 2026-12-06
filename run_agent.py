@@ -7,6 +7,7 @@ from ultron.config import load
 from ultron.daemon import build_registry
 from ultron.llm import LLMClient
 from ultron.agent import Agent
+from ultron.logging_config import configure_logging
 from ultron.tools.write import append_file, write_file
 from ultron.tools.git import GitTool
 
@@ -19,6 +20,12 @@ def main() -> int:
         return 1
 
     settings = load()
+    configure_logging(
+        settings.log_level,
+        log_dir=settings.log_dir,
+        max_bytes=settings.log_max_bytes,
+        backup_count=settings.log_backup_count,
+    )
     Path(settings.workspace).mkdir(parents=True, exist_ok=True)
     print(f'Workspace: {Path(settings.workspace).resolve()}')
     registry = build_registry(settings)
