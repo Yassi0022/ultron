@@ -21,6 +21,9 @@ def configure_logging(
     if backup_count < 0:
         raise ValueError(f"backup_count non può essere negativo (ricevuto {backup_count})")
 
+    if hasattr(logging, "logAsyncioTasks"):
+        logging.logAsyncioTasks = False
+
     root = logging.getLogger()
     for existing in list(root.handlers):
         root.removeHandler(existing)
