@@ -16,7 +16,7 @@ def _entry(path: Path) -> dict[str, Any]:
 
 def list_directory(path: str = ".", root: str | Path = ".") -> list[dict[str, Any]]:
     root_path = _workspace_root(root)
-    base = resolve_safe(root_path, path)
+    base = root_path if Path(path) == Path(".") else resolve_safe(root_path, path)
     if not base.is_dir():
         raise NotADirectoryError(str(path))
     result = []
