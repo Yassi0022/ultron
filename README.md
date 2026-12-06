@@ -50,3 +50,22 @@ curl.exe -H "Authorization: Bearer IL_TUO_TOKEN" -H "Content-Type: application/j
 - Nessun tunnel, modello o accesso Internet è necessario o incluso. Niente shell generica.
 
 Ultron è locale: un agente esterno non controlla il PC. Il proprietario avvia le operazioni e resta in controllo. Non esporre il demone a Internet.
+
+## Controllo remoto da Discord
+
+Il bridge Discord permette di inviare comandi a Ultron da un canale dedicato.
+
+1. Apri [Discord Developer Portal](https://discord.com/developers/applications) e crea una **New Application**.
+2. Nella sezione **Bot**, seleziona **Reset Token** e conserva il token come una password. Abilita **Message Content Intent**.
+3. Invita il bot nel tuo server privato con i permessi per visualizzare il canale, leggere la cronologia dei messaggi e inviare messaggi.
+4. Copia l'ID del canale: in Discord vai su **Settings → Advanced → Developer Mode**, poi fai clic destro sul canale e scegli **Copy ID**.
+5. Inserisci `ULTRON_DISCORD_TOKEN` e `ULTRON_DISCORD_CHANNEL_ID` nel file `.env`.
+6. Avvia il bridge dalla cartella del progetto:
+
+   ```bash
+   python -m ultron.discord_bridge
+   ```
+
+Nel canale configurato puoi usare `!tools` per elencare gli strumenti, `!run {"tool":"list_directory","arguments":{"path":"."}}` per eseguire l'esempio e `!help` per le istruzioni.
+
+Il bridge controlla il canale ogni 3 secondi, quindi la risposta non è istantanea, e ascolta solo il canale configurato. Il token è una password: non condividerlo né committarlo. Chiunque possa scrivere in quel canale può eseguire gli strumenti di Ultron; limita quindi l'accesso al canale al server privato e alle persone fidate.
