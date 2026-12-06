@@ -5,18 +5,24 @@ from pathlib import Path
 from typing import Any
 from ..sandbox import resolve_safe
 
+
 def _workspace_root(root: str | Path) -> Path:
     root_path = Path(root).expanduser().resolve()
     root_path.mkdir(parents=True, exist_ok=True)
     return root_path
 
+
 def _entry(path: Path) -> dict[str, Any]:
     info = path.stat()
     return {"name": path.name, "type": "directory" if path.is_dir() else "file", "size": info.st_size, "mtime": datetime.fromtimestamp(info.st_mtime, tz=timezone.utc).isoformat()}
 
+
 def list_directory(path: str = ".", root: str | Path = ".") -> list[dict[str, Any]]:
     root_path = _workspace_root(root)
-    base = root_path if Path(path) == Path(".") else resolve_safe(root_path, path)
+    base = resolve_safe(root_path, path)
+    if not base.exists():
+        base.mkdir(parents=True, exist_ok=True)
+        return []
     if not base.is_dir():
         raise NotADirectoryError(str(path))
     result = []
@@ -25,6 +31,7 @@ def list_directory(path: str = ".", root: str | Path = ".") -> list[dict[str, An
         if len(result) == 200:
             break
     return result
+
 
 def read_file(path: str, root: str | Path = ".", max_bytes: int = 65536) -> str:
     if max_bytes <= 0:
@@ -50,14 +57,19 @@ def read_file(path: str, root: str | Path = ".", max_bytes: int = 65536) -> str:
                     continue
         raise ValueError("Il file non contiene testo UTF-8 valido (file binario o codifica non supportata).") from exc
 
+
 def tree(path: str = ".", root: str | Path = ".", depth: int = 2) -> list[dict[str, Any]]:
     if depth < 0:
         raise ValueError("depth non può essere negativo.")
     root_path = _workspace_root(root)
     base = resolve_safe(root_path, path)
+    if not base.exists():
+        base.mkdir(parents=True, exist_ok=True)
+        return []
     if not base.is_dir():
         raise NotADirectoryError(str(path))
     result: list[dict[str, Any]] = []
+
     def visit(directory: Path, levels: int) -> None:
         if levels <= 0 or len(result) >= 500:
             return
@@ -70,5 +82,6 @@ def tree(path: str = ".", root: str | Path = ".", depth: int = 2) -> list[dict[s
                 visit(safe, levels - 1)
                 if len(result) >= 500:
                     return
+
     visit(base, depth)
     return result
