@@ -182,6 +182,7 @@ class Agent:
                         + str(last_tool_content)[:300]
                     )
 
+                messages.append({"role": "assistant", "content": ultimo_contenuto})
                 self._log("fine")
                 return ultimo_contenuto
 

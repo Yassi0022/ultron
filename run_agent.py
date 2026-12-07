@@ -1,9 +1,10 @@
 import argparse
 import os
 import platform
+import subprocess
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Callable, Sequence
 
 from ultron.agent import Agent
 from ultron.config import Settings, load
@@ -67,12 +68,48 @@ def build_context(settings: Settings, registry) -> str:
     )
 
 
+def has_test_files(workspace: Path) -> bool:
+    if not workspace.exists():
+        return False
+    ignored = {'.git', '__pycache__', '.pytest_cache', '.venv', 'venv'}
+    for pattern in ('test_*.py', '*_test.py'):
+        for candidate in workspace.rglob(pattern):
+            if candidate.is_file() and not any(part in ignored for part in candidate.parts):
+                return True
+    return False
+
+
+def run_workspace_pytest(workspace: Path, timeout: int = 60) -> tuple[int, str]:
+    try:
+        completed = subprocess.run(
+            [sys.executable, '-m', 'pytest', '-q'],
+            cwd=str(workspace),
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            shell=False,
+            timeout=timeout,
+            check=False,
+        )
+        output = (completed.stdout or '') + ('\n' + completed.stderr if completed.stderr else '')
+        return completed.returncode, output.strip()
+    except subprocess.TimeoutExpired:
+        return -1, f'Timeout esecuzione pytest dopo {timeout} secondi.'
+    except OSError as exc:
+        return -1, f'Errore avvio pytest: {exc}'
+
+
 def execute_agent(
     agent: Agent,
     goal: str,
     context: str = '',
     plan_mode: bool = False,
-) -> tuple[str, str | None]:
+    verify_mode: bool = False,
+    workspace: Path | None = None,
+    test_runner: Callable[[Path], tuple[int, str]] | None = None,
+    max_verify_cycles: int = 2,
+) -> dict[str, Any]:
     full_goal = f'{context}\n\n{goal}' if context else goal
     plan_text: str | None = None
     if plan_mode:
@@ -80,13 +117,75 @@ def execute_agent(
         print('\n--- Piano previsto ---')
         print(plan_text)
         full_goal = f'{full_goal}\n\nPiano previsto:\n{plan_text}'
+
     result = agent.run(full_goal)
-    return result, plan_text
+    verification: dict[str, Any] | None = None
+
+    if verify_mode:
+        target_ws = Path(workspace) if workspace is not None else Path('.')
+        if not has_test_files(target_ws):
+            verification = {
+                'ran': False,
+                'passed': True,
+                'cycles': 0,
+                'summary': 'Verifica saltata: nessun file di test trovato nella workspace.',
+                'output': '',
+            }
+        else:
+            runner = test_runner or run_workspace_pytest
+            code, output = runner(target_ws)
+            if code == 0:
+                verification = {
+                    'ran': True,
+                    'passed': True,
+                    'cycles': 0,
+                    'summary': 'Verifica pytest superata al primo controllo.',
+                    'output': output,
+                }
+            else:
+                cycles = 0
+                for cycle in range(1, max_verify_cycles + 1):
+                    cycles = cycle
+                    fix_prompt = (
+                        f'La verifica `python -m pytest -q` nella workspace è fallita '
+                        f'(ciclo {cycle}/{max_verify_cycles}). Correggi i problemi e poi '
+                        f'riassumi le modifiche.\n\nOutput pytest:\n{output[-3000:]}'
+                    )
+                    result = agent.run(fix_prompt, history=agent.last_messages)
+                    code, output = runner(target_ws)
+                    if code == 0:
+                        verification = {
+                            'ran': True,
+                            'passed': True,
+                            'cycles': cycle,
+                            'summary': f'Verifica pytest superata dopo {cycle} ciclo/i di correzione.',
+                            'output': output,
+                        }
+                        break
+                else:
+                    verification = {
+                        'ran': True,
+                        'passed': False,
+                        'cycles': cycles,
+                        'summary': f'Verifica pytest fallita dopo {cycles} cicli di correzione.',
+                        'output': output,
+                    }
+
+    return {
+        'result': result,
+        'plan': plan_text,
+        'verification': verification,
+    }
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Avvia l'agente locale Ultron con un obiettivo.")
     parser.add_argument('--plan', action='store_true', help='Genera e stampa un piano numerato prima di eseguire.')
+    parser.add_argument(
+        '--verify',
+        action='store_true',
+        help='Esegue python -m pytest -q nella workspace e richiede correzioni fino a 2 cicli se fallisce.',
+    )
     parser.add_argument('goal', nargs='*', help='Obiettivo da affidare all agente.')
     return parser.parse_args(argv)
 
@@ -95,7 +194,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     goal = ' '.join(args.goal).strip()
     if not goal:
-        print('Uso: python run_agent.py [--plan] "obiettivo"')
+        print('Uso: python run_agent.py [--plan] [--verify] "obiettivo"')
         print('Esempio: python run_agent.py "Crea un file README"')
         return 1
 
@@ -106,8 +205,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_bytes=settings.log_max_bytes,
         backup_count=settings.log_backup_count,
     )
-    Path(settings.workspace).mkdir(parents=True, exist_ok=True)
-    print(f'Workspace: {Path(settings.workspace).resolve()}')
+    workspace_path = Path(settings.workspace)
+    workspace_path.mkdir(parents=True, exist_ok=True)
+    print(f'Workspace: {workspace_path.resolve()}')
     registry = build_agent_registry(settings)
     context = build_context(settings, registry)
 
@@ -118,9 +218,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     agent = Agent(llm, registry, max_steps=settings.agent_max_steps, verbose=True)
-    result, _plan = execute_agent(agent, goal, context=context, plan_mode=args.plan)
+    outcome = execute_agent(
+        agent,
+        goal,
+        context=context,
+        plan_mode=args.plan,
+        verify_mode=args.verify,
+        workspace=workspace_path,
+    )
     print('\n--- Risultato finale ---')
-    print(result)
+    print(outcome['result'])
+    verification = outcome['verification']
+    if verification is not None:
+        print('\n--- Esito verifica ---')
+        print(verification['summary'])
+        if verification['output']:
+            print(verification['output'])
+        if not verification['passed']:
+            return 3
     return 0
 
 
