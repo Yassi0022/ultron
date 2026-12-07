@@ -29,7 +29,12 @@ def validate_settings(settings: Settings) -> None:
 def main() -> int:
     settings = load()
     validate_settings(settings)
-    configure_logging(settings.log_level)
+    configure_logging(
+        settings.log_level,
+        log_dir=settings.log_dir,
+        max_bytes=settings.log_max_bytes,
+        backup_count=settings.log_backup_count,
+    )
     server = create_server(settings)
     logging.info("Ultron in ascolto su %s:%s", settings.host, settings.port)
     try:

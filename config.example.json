@@ -1,0 +1,32 @@
+{
+  "host": "127.0.0.1",
+  "port": 8765,
+  "workspace": "./sandbox",
+  "scripts_dir": "./scripts",
+  "allowed_scripts": [],
+  "script_timeout": 30,
+  "max_read_bytes": 65536,
+  "logging": {
+    "level": "INFO",
+    "dir": "./logs",
+    "max_bytes": 1048576,
+    "backup_count": 5
+  },
+  "llm": {
+    "base_url": "http://127.0.0.1:1234/v1",
+    "model": "local-model",
+    "timeout": 120,
+    "temperature": 0.2
+  },
+  "agent": {
+    "max_steps": 12
+  },
+  "discord": {
+    "poll_interval": 3.0,
+    "max_message_len": 1900
+  },
+  "bridge": {
+    "github_branch": "main",
+    "poll_interval": 10.0
+  }
+}

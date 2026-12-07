@@ -4,15 +4,38 @@ import json
 import urllib.error
 import urllib.request
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .config import Settings
+
 DEFAULT_BASE_URL = 'http://127.0.0.1:1234/v1'
 
 
 class LLMClient:
-    def __init__(self, base_url: str = DEFAULT_BASE_URL, model: str = 'local-model', api_key: str | None = None, timeout: int = 120):
+    def __init__(
+        self,
+        base_url: str = DEFAULT_BASE_URL,
+        model: str = 'local-model',
+        api_key: str | None = None,
+        timeout: int = 120,
+        temperature: float = 0.2,
+    ):
         self.base_url = base_url.rstrip('/')
         self.model = model
         self.api_key = api_key
         self.timeout = timeout
+        self.temperature = temperature
+
+    @classmethod
+    def from_settings(cls, settings: 'Settings') -> 'LLMClient':
+        return cls(
+            base_url=settings.llm_base_url,
+            model=settings.llm_model,
+            api_key=settings.llm_api_key,
+            timeout=settings.llm_timeout,
+            temperature=settings.llm_temperature,
+        )
 
     def _post(self, path: str, payload: dict) -> dict:
         headers = {
@@ -52,11 +75,11 @@ class LLMClient:
         except (urllib.error.HTTPError, urllib.error.URLError):
             return None
 
-    def chat(self, messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.2) -> dict:
+    def chat(self, messages: list[dict], tools: list[dict] | None = None, temperature: float | None = None) -> dict:
         payload = {
             'model': self.model,
             'messages': messages,
-            'temperature': temperature,
+            'temperature': self.temperature if temperature is None else temperature,
         }
         if tools:
             payload['tools'] = tools
@@ -106,6 +129,16 @@ def build_tool_schemas() -> list[dict]:
             {
                 'path': {'type': 'string'},
                 'content': {'type': 'string'},
+                'overwrite': {'type': 'boolean'},
+            },
+            ['path', 'content'],
+        ),
+        tool_schema(
+            'append_file',
+            'Aggiunge contenuto alla fine di un file.',
+            {
+                'path': {'type': 'string'},
+                'content': {'type': 'string'},
             },
             ['path', 'content'],
         ),
@@ -114,6 +147,7 @@ def build_tool_schemas() -> list[dict]:
             'Mostra la struttura di una directory.',
             {
                 'path': {'type': 'string'},
+                'depth': {'type': 'integer'},
             },
             ['path'],
         ),
@@ -124,5 +158,14 @@ def build_tool_schemas() -> list[dict]:
                 'args': {'type': 'array', 'items': {'type': 'string'}},
             },
             ['args'],
+        ),
+        tool_schema(
+            'run_script',
+            'Esegue uno script Python autorizzato (richiede conferma esplicita).',
+            {
+                'script': {'type': 'string'},
+                'args': {'type': 'array', 'items': {'type': 'string'}},
+            },
+            ['script'],
         ),
     ]
