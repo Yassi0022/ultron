@@ -16,6 +16,12 @@ _DUPLICATE_CALL_MESSAGE = (
 SYSTEM_PROMPT = """Sei Ultron, un agente che lavora sul PC dell'utente tramite tool. Procedi un passo alla volta: se ti serve leggere, elencare, scrivere o usare git, chiama il tool adatto invece di indovinare. Non inventare percorsi o nomi di file: se non sai, elenca prima la directory. Dopo ogni tool leggi il risultato e decidi il passo successivo. Quando l'obiettivo è raggiunto, rispondi in italiano, breve e concreto, senza chiamare altri tool. Se un tool restituisce un errore, leggilo e correggi, non ripetere lo stesso comando uguale. Non chiedere conferme inutili; chiedile solo per operazioni distruttive. Non inventare mai percorsi. Se un tool risponde con un errore di percorso, riprova con "." o con un nome relativo semplice. Se un tool fallisce due volte di seguito, fermati e spiega il problema invece di continuare a tentare. Termina SEMPRE con un messaggio di testo in italiano che dice all utente cosa hai fatto e cosa hai trovato. Non terminare mai con un messaggio vuoto."""
 
 
+PLAN_SYSTEM_PROMPT = (
+    "Sei Ultron in modalità pianificazione. Non hai accesso ai tool in questa fase. "
+    "Produci esclusivamente un elenco numerato e conciso in italiano dei passi previsti per raggiungere l'obiettivo."
+)
+
+
 class Agent:
     def __init__(
         self,
@@ -30,6 +36,29 @@ class Agent:
         self.max_steps = max_steps
         self.verbose = verbose
         self.on_step = on_step
+        self.last_messages: list[dict[str, Any]] = []
+
+    def plan(self, goal: str, system_prompt: str | None = None) -> str:
+        """Genera un elenco numerato di passi previsti usando solo testo (nessun tool)."""
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system_prompt or PLAN_SYSTEM_PROMPT},
+            {"role": "user", "content": goal},
+        ]
+        self._log("--- pianificazione ---")
+        try:
+            data = self.llm.chat(messages, tools=None)
+        except Exception as exc:
+            self._log(f"errore LLM in pianificazione: {type(exc).__name__}: {exc}")
+            return f"1. Procedi direttamente sull'obiettivo (pianificazione non riuscita: {exc})."
+        try:
+            message = data["choices"][0]["message"]
+            content = (message.get("content") or "").strip() if isinstance(message, dict) else ""
+        except (KeyError, IndexError, TypeError):
+            content = ""
+        if not content:
+            return "1. Analizza l'obiettivo nella workspace.\n2. Esegui i passi necessari e verifica il risultato."
+        self._log(content)
+        return content
 
     def _build_schemas(self) -> list[dict[str, Any]]:
         registered = {item["name"]: item for item in self.registry.list_tools()}
@@ -95,11 +124,21 @@ class Agent:
             "",
         )
 
-    def run(self, goal: str, system_prompt: str | None = None) -> str:
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt or SYSTEM_PROMPT},
-            {"role": "user", "content": goal},
-        ]
+    def run(
+        self,
+        goal: str,
+        system_prompt: str | None = None,
+        history: list[dict[str, Any]] | None = None,
+    ) -> str:
+        if history:
+            messages: list[dict[str, Any]] = [dict(m) for m in history]
+            messages.append({"role": "user", "content": goal})
+        else:
+            messages = [
+                {"role": "system", "content": system_prompt or SYSTEM_PROMPT},
+                {"role": "user", "content": goal},
+            ]
+        self.last_messages = messages
         schemas = self._build_schemas()
         ultimo_contenuto = ""
         empty_content_attempts = 0
