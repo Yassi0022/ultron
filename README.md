@@ -72,7 +72,12 @@ Principali opzioni configurabili (`config.json` / `.env`):
 
   ```powershell
   python run_agent.py "crea un file notes.md con la lista della spesa"
+  python run_agent.py --plan "crea un file notes.md con la lista della spesa"
+  python run_agent.py --plan --verify "implementa la funzione e verifica i test"
   ```
+
+  - `--plan`: genera e stampa prima un piano numerato senza usare tool, poi esegue l'obiettivo.
+  - `--verify`: se nella workspace esistono file di test, esegue `python -m pytest -q` al termine e richiede fino a 2 cicli di correzione se fallisce.
 
 - **Avviare il bridge Discord**:
 
@@ -88,6 +93,8 @@ Principali opzioni configurabili (`config.json` / `.env`):
   python bridge.py --once
   python bridge.py
   ```
+
+  Legge `queue/task.json`, scrive `queue/result_<id>.json` (con `log_path`), aggiorna `queue/status.json` e scrive `queue/heartbeat.json` a ogni ciclo.
 
 ## Tool e contratto di risposta
 

@@ -10,6 +10,7 @@ import pytest
 
 from ultron.agent import Agent
 from ultron.bridge import (
+    HEARTBEAT_PATH,
     RemoteTaskBridge,
     STATUS_PATH,
     TASK_PATH,
@@ -153,6 +154,7 @@ def test_remote_task_bridge_executes_safe_task_and_updates_queue(tmp_path: Path)
         store,
         lambda: Agent(fake_llm, registry, max_steps=4, verbose=False),
         poll_interval=10.0,
+        log_path=tmp_path / "logs" / "ultron.log",
     )
     outcome = bridge.run_once()
 
@@ -165,6 +167,7 @@ def test_remote_task_bridge_executes_safe_task_and_updates_queue(tmp_path: Path)
     result_data = json.loads(result_raw)
     assert result_data["ok"] is True
     assert result_data["result"] == "Tutto in ordine nella workspace."
+    assert result_data["log_path"] == str(tmp_path / "logs" / "ultron.log")
 
     task_raw, _ = store.read_file(TASK_PATH)
     assert json.loads(task_raw)["pending"] is None
@@ -173,6 +176,36 @@ def test_remote_task_bridge_executes_safe_task_and_updates_queue(tmp_path: Path)
     status_data = json.loads(status_raw)
     assert status_data["last_task_id"] == "42"
     assert status_data["outcome"] == "success"
+
+    hb_raw, _ = store.read_file(HEARTBEAT_PATH)
+    assert hb_raw is not None
+    hb_data = json.loads(hb_raw)
+    assert hb_data["status"] == "success"
+    assert hb_data["last_task_id"] == "42"
+    assert hb_data["timestamp"]
+
+
+def test_remote_task_bridge_updates_heartbeat_when_idle(tmp_path: Path) -> None:
+    store = FakeQueueStore({TASK_PATH: json.dumps({"pending": None})})
+    settings = Settings(workspace=tmp_path)
+    registry = build_bridge_registry(settings)
+    fake_llm = FakeLLM("unused")
+
+    bridge = RemoteTaskBridge(
+        store,
+        lambda: Agent(fake_llm, registry, max_steps=4, verbose=False),
+        log_path=tmp_path / "logs" / "ultron.log",
+    )
+    outcome = bridge.run_once()
+
+    assert outcome["processed"] is False
+    assert fake_llm.calls == 0
+    hb_raw, _ = store.read_file(HEARTBEAT_PATH)
+    assert hb_raw is not None
+    hb_data = json.loads(hb_raw)
+    assert hb_data["status"] == "idle"
+    assert hb_data["last_task_id"] is None
+    assert hb_data["timestamp"]
 
 
 def test_remote_task_bridge_rejects_dangerous_task_without_running_agent(tmp_path: Path) -> None:
@@ -201,6 +234,7 @@ def test_remote_task_bridge_rejects_dangerous_task_without_running_agent(tmp_pat
     result_data = json.loads(result_raw)
     assert result_data["ok"] is False
     assert "pericoloso" in result_data["error"]
+    assert "log_path" in result_data
 
     task_raw, _ = store.read_file(TASK_PATH)
     assert json.loads(task_raw)["pending"] is None

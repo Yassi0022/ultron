@@ -6,6 +6,7 @@ import base64
 from datetime import datetime, timezone
 import json
 import logging
+from pathlib import Path
 import re
 import threading
 from typing import Any, Callable
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 GITHUB_API = "https://api.github.com"
 TASK_PATH = "queue/task.json"
 STATUS_PATH = "queue/status.json"
+HEARTBEAT_PATH = "queue/heartbeat.json"
 SAFE_TASK_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 BRIDGE_GIT_SUBCOMMANDS = frozenset(
     {"status", "diff", "log", "add", "commit", "branch", "rev-parse", "show", "ls-files", "checkout"}
@@ -208,18 +210,35 @@ class RemoteTaskBridge:
         store: GitHubQueueStore,
         agent_factory: Callable[[], Agent],
         poll_interval: float = 10.0,
+        log_path: str | Path | None = None,
     ) -> None:
         self.store = store
         self.agent_factory = agent_factory
         self.poll_interval = poll_interval
+        self.log_path = str(log_path) if log_path is not None else str(Path("logs") / "ultron.log")
 
     def _write_status(self, status_payload: dict[str, Any], message: str) -> None:
         _, status_sha = self.store.read_file(STATUS_PATH)
         self.store.write_json(STATUS_PATH, status_payload, message=message, sha=status_sha)
 
+    def _write_heartbeat(self, state: str, task_id: str | None = None) -> None:
+        _, hb_sha = self.store.read_file(HEARTBEAT_PATH)
+        heartbeat_payload = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "status": state,
+            "last_task_id": task_id,
+        }
+        self.store.write_json(
+            HEARTBEAT_PATH,
+            heartbeat_payload,
+            message="bridge: update heartbeat",
+            sha=hb_sha,
+        )
+
     def run_once(self) -> dict[str, Any]:
         raw_task, task_sha = self.store.read_file(TASK_PATH)
         if raw_task is None:
+            self._write_heartbeat("idle")
             return {"processed": False, "reason": "task_file_missing"}
 
         timestamp = datetime.now(timezone.utc).isoformat()
@@ -234,9 +253,11 @@ class RemoteTaskBridge:
                 "error": str(exc),
             }
             self._write_status(status_payload, message="bridge: record task parse error")
+            self._write_heartbeat("error")
             return {"processed": False, **status_payload}
 
         if pending is None:
+            self._write_heartbeat("idle")
             return {"processed": False}
 
         task_id = pending["id"]
@@ -251,6 +272,7 @@ class RemoteTaskBridge:
                 "ok": False,
                 "goal": goal,
                 "error": reason,
+                "log_path": self.log_path,
                 "timestamp": timestamp,
             }
             status_payload = {
@@ -268,6 +290,7 @@ class RemoteTaskBridge:
                 "ok": True,
                 "goal": goal,
                 "result": output,
+                "log_path": self.log_path,
                 "timestamp": timestamp,
             }
             status_payload = {
@@ -289,6 +312,7 @@ class RemoteTaskBridge:
             sha=task_sha,
         )
         self._write_status(status_payload, message=f"bridge: update status for task {task_id}")
+        self._write_heartbeat(status_payload["outcome"], task_id=task_id)
         return {"processed": True, **status_payload}
 
     def run_forever(self) -> None:
@@ -332,7 +356,12 @@ def main(argv: list[str] | None = None) -> int:
         llm = LLMClient.from_settings(settings)
         return Agent(llm, registry, max_steps=settings.agent_max_steps, verbose=True)
 
-    bridge = RemoteTaskBridge(store, _make_agent, poll_interval=settings.bridge_poll_interval)
+    bridge = RemoteTaskBridge(
+        store,
+        _make_agent,
+        poll_interval=settings.bridge_poll_interval,
+        log_path=Path(settings.log_dir) / "ultron.log",
+    )
     if args.once:
         outcome = bridge.run_once()
         logger.info("Ciclo singolo completato: %s", json.dumps(outcome, ensure_ascii=False))
